@@ -1,0 +1,8 @@
+{
+  "initialize": ["python3", "-B", "-m", "dispatch.control_http", "init", "--db", "control.sqlite3", "--samples", "examples/festival.json"],
+  "processes": {
+    "control": ["python3", "-B", "-m", "dispatch.control_http", "serve", "--db", "control.sqlite3", "--port", "8110", "--hall-a", "http://127.0.0.1:8111", "--hall-b", "http://127.0.0.1:8112"],
+    "A": ["python3", "-B", "-m", "playback.hall_http", "--db", "hall-a.sqlite3", "--hall", "A", "--port", "8111", "--anchor-ms", "0"],
+    "B": ["python3", "-B", "-m", "playback.hall_http", "--db", "hall-b.sqlite3", "--hall", "B", "--port", "8112", "--anchor-ms", "0"]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "revisions": [
+    {"program": "harbor", "cue": "arrival", "revision": "preview", "sample": "arrival-rehearsal", "duration_ms": 260},
+    {"program": "harbor", "cue": "exit", "revision": "v1", "sample": "exit-door", "duration_ms": 180}
+  ],
+  "day": {
+    "script": {"program": "harbor", "cue": "arrival", "revision": "v1", "sample": "ferry-arriving", "duration_ms": 300},
+    "screening": {
+      "screening": "weekend-matinee",
+      "program": "harbor",
+      "halls": {"A": 1000, "B": 3000},
+      "slots": [{"cue": "arrival", "revision": "v1", "start_ms": 400, "end_ms": 700}]
+    }
+  }
+}
