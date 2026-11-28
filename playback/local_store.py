@@ -4,9 +4,9 @@ import time
 from dataclasses import dataclass
 
 from dispatch.envelopes import (
-    decode_envelope, decode_load_receipt, encode_envelope, encode_load_receipt,
+    DeliveryCue, decode_envelope, decode_load_receipt, encode_envelope, encode_load_receipt,
 )
-from scripts.segments import read_milliseconds
+from scripts.segments import AudioSegment, read_milliseconds
 
 
 @dataclass(frozen=True)
@@ -78,6 +78,28 @@ def create_hall_schema(db):
     ''')
 
 
+def find_effective_cue(db, screening, cue):
+    row = db.execute('''
+        SELECT revision, sample, duration_ms FROM effective_cues
+        WHERE screening = ? AND cue = ?
+    ''', (screening, cue)).fetchone()
+    return row
+
+
+def save_effective_cue(db, screening, cue, revision, sample, duration_ms, request_id):
+    db.execute('''
+        INSERT INTO effective_cues (screening, cue, revision, sample, duration_ms, change_request_id)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (screening, cue) DO UPDATE SET
+            revision = excluded.revision, sample = excluded.sample,
+            duration_ms = excluded.duration_ms, change_request_id = excluded.change_request_id
+    ''', (screening, cue, revision, sample, duration_ms, request_id))
+
+
+def delete_effective_cue(db, screening, cue):
+    db.execute('DELETE FROM effective_cues WHERE screening = ? AND cue = ?', (screening, cue))
+
+
 def resolve_hall_anchor(db, hall, anchor_ms=None, anchor_monotonic_ns=None):
     if anchor_ms is not None:
         read_milliseconds(anchor_ms, 'anchor_ms')
@@ -138,7 +160,14 @@ def find_loaded_cue(db, hall, screening, cue):
     if loaded is None:
         return None
     envelope, _ = loaded
-    return next((item for item in envelope.cues if item.cue == cue), None)
+    item = next((entry for entry in envelope.cues if entry.cue == cue), None)
+    if item is None:
+        return None
+    effective = find_effective_cue(db, screening, cue)
+    if effective is None:
+        return item
+    revision, sample, duration_ms = effective
+    return DeliveryCue(item.cue, revision, item.window, AudioSegment(sample, duration_ms))
 
 
 def find_first_start(db, hall, screening, cue):

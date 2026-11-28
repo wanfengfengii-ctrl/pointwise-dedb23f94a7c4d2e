@@ -16,9 +16,9 @@ def load_delivery(db, hall, envelope):
         loaded = find_loaded_envelope(db, envelope.delivery_id)
         if loaded is not None:
             original, receipt = loaded
-            if original != envelope:
-                raise LoadConflict('delivery identifier is already bound to different content')
-            return receipt
+            if original == envelope:
+                return receipt
+            raise LoadConflict('delivery identifier is already bound to different content')
         if find_screening_load(db, hall, envelope.screening) is not None:
             raise LoadConflict('a different delivery is already loaded for this screening')
 

@@ -6,6 +6,11 @@ from contextlib import closing
 from pathlib import Path
 
 from dispatch.control_store import initialize_control_schema, open_control_db
+from dispatch.cues import (
+    ChangeBindingConflict, ChangeBusy, ChangeParameterConflict, DeliveryNotLoaded,
+    NewRevisionTooLong, StaleChangeRevision, UnknownChangeRequest, UnknownChangeTarget,
+    read_change, submit_change,
+)
 from dispatch.delivery import dispatch_to_hall
 from dispatch.http_json import HTTPProblem, JSONHandler, query_fields, serve_loopback
 from dispatch.prepare import MissingDeliveryScript, UnknownDeliveryTarget
@@ -39,6 +44,14 @@ def make_control_handler(database, hall_urls, *, timeout=3):
             UnknownDeliveryTarget: 404,
             EvidenceConflict: 409,
             UnknownScreening: 404,
+            UnknownChangeRequest: 404,
+            UnknownChangeTarget: 404,
+            ChangeParameterConflict: 409,
+            ChangeBusy: 409,
+            ChangeBindingConflict: 409,
+            StaleChangeRevision: 409,
+            DeliveryNotLoaded: 409,
+            NewRevisionTooLong: 422,
         }
 
         def route(self, method, path, query, data):
@@ -66,6 +79,13 @@ def make_control_handler(database, hall_urls, *, timeout=3):
                     return 200, record.as_dict()
                 if endpoint == ('POST', '/receipts'):
                     return 200, submit_receipt(db, data).as_dict()
+                if endpoint == ('POST', '/cue-changes'):
+                    change = submit_change(db, data, hall_urls, timeout=timeout)
+                    status = 200 if change.state in ('applied', 'rejected') else 202
+                    return status, change.as_dict()
+                if endpoint == ('GET', '/cue-changes'):
+                    request_id, = query_fields(query, 'request_id')
+                    return 200, read_change(db, request_id).as_dict()
                 if endpoint == ('GET', '/reports'):
                     screening, = query_fields(query, 'screening')
                     return 200, read_screening_report(db, screening)

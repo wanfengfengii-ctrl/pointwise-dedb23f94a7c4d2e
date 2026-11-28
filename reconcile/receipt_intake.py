@@ -1,3 +1,4 @@
+from dispatch.cues import effective_audio
 from reconcile.history import FirstEvidence, find_evidence, find_evidence_by_receipt, insert_evidence
 from reconcile.readback import UnknownScreening
 from schedule.screenings import find_screening
@@ -41,10 +42,15 @@ def submit_receipt(db, data):
             item for item in screening.cues
             if item.hall == proposed.hall and item.key.cue == proposed.cue
         ), None)
-        if plan is None or plan.key.revision != proposed.revision:
-            raise EvidenceConflict('receipt does not match the frozen hall and revision')
+        if plan is None:
+            raise EvidenceConflict('receipt does not match a frozen hall cue')
+
+        effective = effective_audio(db, proposed.screening, proposed.cue)
+        if effective is None or effective[0] != proposed.revision:
+            raise EvidenceConflict('receipt does not match the effective revision')
+        duration = effective[1].duration_ms
         if (proposed.started_ms < plan.window.start_ms
-                or proposed.started_ms + plan.duration_ms > plan.window.end_ms):
+                or proposed.started_ms + duration > plan.window.end_ms):
             raise EvidenceConflict('receipt time is outside the feasible frozen window')
 
         saved = find_evidence(db, proposed.screening, proposed.hall, proposed.cue)

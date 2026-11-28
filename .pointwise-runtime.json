@@ -5,5 +5,5 @@
   "start": ["python3", "-B", "run_festival.py", "--host", "${POINTWISE_HOST}", "--port", "${POINTWISE_PORT}"],
   "readiness_path": "/ready",
   "verify": ["python3", "-B", "check_project.py"],
-  "demo": ["python3", "-B", "-m", "unittest", "tests.test_workflow.WorkflowTests.test_full_day"]
+  "demo": ["python3", "-B", "demo_cue_changes.py"]
 }

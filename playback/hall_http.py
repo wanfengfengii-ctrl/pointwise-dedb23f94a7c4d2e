@@ -5,11 +5,12 @@ from contextlib import closing
 from dispatch.envelopes import decode_envelope, encode_envelope, encode_load_receipt
 from dispatch.http_json import HTTPProblem, JSONHandler, query_fields, serve_loopback
 from playback.clock import make_hall_clock
+from playback.cue_change import ChangeNotFound, create_change_schema, finalize_cut, prepare_cut
 from playback.intake import LoadConflict, load_delivery
 from playback.local_store import (
     create_hall_schema, find_first_start, find_screening_load, open_hall_db, resolve_hall_anchor,
 )
-from playback.start import StartNotLoaded, StartOutsideWindow, start_cue
+from playback.start import StartNotLoaded, StartOutsideWindow, StartPaused, start_cue
 from schedule.timeline import HALLS
 from scripts.revisions import read_fields
 
@@ -21,12 +22,18 @@ def make_hall_handler(database, hall, clock=None, *, anchor_ms=None, anchor_mono
         with db:
             db.execute('BEGIN IMMEDIATE')
             create_hall_schema(db)
+            create_change_schema(db)
         anchor = resolve_hall_anchor(db, hall, anchor_ms, anchor_monotonic_ns)
     if clock is None:
         clock = make_hall_clock(*anchor)
 
     class HallHandler(JSONHandler):
-        error_status = {LoadConflict: 409, StartNotLoaded: 404, StartOutsideWindow: 422}
+        error_status = {
+            LoadConflict: 409,
+            StartNotLoaded: 404,
+            StartOutsideWindow: 422,
+            ChangeNotFound: 404,
+        }
 
         def route(self, method, path, query, data):
             endpoint = method, path
@@ -47,13 +54,28 @@ def make_hall_handler(database, hall, clock=None, *, anchor_ms=None, anchor_mono
                     return 200, {'envelope': encode_envelope(envelope), 'receipt': encode_load_receipt(receipt)}
                 if endpoint == ('POST', '/start'):
                     screening, cue = read_fields(data, 'screening', 'cue')
-                    return 200, start_cue(db, hall, screening, cue, clock).as_dict()
+                    try:
+                        return 200, start_cue(db, hall, screening, cue, clock).as_dict()
+                    except StartPaused:
+                        return 202, {'state': 'pending'}
                 if endpoint == ('GET', '/start'):
                     screening, cue = query_fields(query, 'screening', 'cue')
                     first = find_first_start(db, hall, screening, cue)
                     if first is None:
                         raise HTTPProblem(404, 'no first start for this cue')
                     return 200, first.as_dict()
+                if endpoint == ('POST', '/cue-change/prepare'):
+                    screening, cue, request_id = read_fields(data, 'screening', 'cue', 'request_id')
+                    return 200, prepare_cut(db, hall, screening, cue, request_id)
+                if endpoint == ('POST', '/cue-change/finalize'):
+                    screening, cue, request_id, state = read_fields(
+                        data, 'screening', 'cue', 'request_id', 'state')
+                    revision, sample = read_fields(data, 'revision', 'sample')
+                    from scripts.segments import read_milliseconds
+                    duration_ms = read_milliseconds(data.get('duration_ms'), 'duration_ms', minimum=1)
+                    outcome = finalize_cut(db, hall, screening, cue, request_id, state,
+                                           revision, sample, duration_ms)
+                    return 200, outcome
                 raise HTTPProblem(404, 'unknown hall interface')
 
     return HallHandler
